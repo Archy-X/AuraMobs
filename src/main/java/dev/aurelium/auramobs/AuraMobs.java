@@ -6,6 +6,7 @@ import com.archyx.polyglot.PolyglotProvider;
 import com.archyx.polyglot.config.PolyglotConfig;
 import com.archyx.polyglot.config.PolyglotConfigBuilder;
 import com.archyx.polyglot.lang.MessageKey;
+import com.archyx.polyglot.util.TextUtil;
 import com.google.common.collect.ImmutableList;
 import dev.aurelium.auramobs.api.AuraMobsAPI;
 import dev.aurelium.auramobs.api.WorldGuardHook;
@@ -13,10 +14,18 @@ import dev.aurelium.auramobs.commands.AuraMobsCommand;
 import dev.aurelium.auramobs.config.ConfigManager;
 import dev.aurelium.auramobs.config.OptionKey;
 import dev.aurelium.auramobs.config.OptionValue;
-import dev.aurelium.auramobs.listeners.*;
+import dev.aurelium.auramobs.entities.ScaleManager;
+import dev.aurelium.auramobs.listeners.EntityXpGainListener;
+import dev.aurelium.auramobs.listeners.MobDamage;
+import dev.aurelium.auramobs.listeners.MobDeath;
+import dev.aurelium.auramobs.listeners.MobSpawn;
+import dev.aurelium.auramobs.listeners.MobTransform;
+import dev.aurelium.auramobs.listeners.MoveEvent;
+import dev.aurelium.auramobs.listeners.PlayerJoinLeave;
 import dev.aurelium.auramobs.util.CustomFunctions;
 import dev.aurelium.auramobs.util.Formatter;
-import dev.aurelium.auramobs.entities.ScaleManager;
+import dev.aurelium.auramobs.util.PaperUtil;
+import dev.aurelium.auramobs.util.VersionUtils;
 import dev.aurelium.auraskills.api.AuraSkillsApi;
 import dev.aurelium.auraskills.api.skill.Skill;
 import dev.aurelium.auraskills.api.skill.Skills;
@@ -26,11 +35,27 @@ import net.objecthunter.exp4j.function.Function;
 import org.bstats.bukkit.Metrics;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
-import org.bukkit.entity.*;
+import org.bukkit.entity.Boss;
+import org.bukkit.entity.ElderGuardian;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.spongepowered.configurate.CommentedConfigurationNode;
+import org.spongepowered.configurate.ConfigurationNode;
+import org.spongepowered.configurate.ConfigurationOptions;
+import org.spongepowered.configurate.yaml.NodeStyle;
+import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
-import java.util.*;
+import java.io.File;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public class AuraMobs extends JavaPlugin implements PolyglotProvider {
 
@@ -112,9 +137,7 @@ public class AuraMobs extends JavaPlugin implements PolyglotProvider {
 
         registerCommands();
         loadWorlds();
-        maxHealth = Bukkit.spigot().getConfig().getDouble("settings.attribute.maxHealth.max");
-        maxDamage = Bukkit.spigot().getConfig().getDouble("settings.attribute.attackDamage.max");
-        maxSpeed = Bukkit.spigot().getConfig().getDouble("settings.attribute.movementSpeed.max");
+        loadMaxAttributeValues();
 
         formatter = new Formatter(optionInt("custom_name.health_rounding_places"));
         // Check for PlaceholderAPI
@@ -125,6 +148,45 @@ public class AuraMobs extends JavaPlugin implements PolyglotProvider {
 
     @Override
     public void onDisable() {
+    }
+
+    @SuppressWarnings("removal")
+    private void loadMaxAttributeValues() {
+        if (VersionUtils.isAtLeastVersion(26, 4) && PaperUtil.IS_PAPER) {
+            File file = new File(getDataFolder().getParent(), "config/paper-global.yml");
+            if (file.exists()) {
+                YamlConfigurationLoader loader = YamlConfigurationLoader.builder()
+                        .indent(2)
+                        .nodeStyle(NodeStyle.BLOCK)
+                        .file(file)
+                        .build();
+
+                try {
+                    CommentedConfigurationNode config = loader.load(ConfigurationOptions.defaults()
+                            .shouldCopyDefaults(false));
+
+                    ConfigurationNode overrides = config.node("attributes", "overrides");
+                    maxHealth = overrides.node("minecraft:max_health", "max").getDouble(1024.0);
+                    maxDamage = overrides.node("minecraft:attack_damage", "max").getDouble(2048.0);
+                    maxSpeed = overrides.node("minecraft:movement_speed", "max").getDouble(1024.0);
+                } catch (Exception e) {
+                    getLogger().info("Failed to load Paper attributes.overrides, using defaults: " + e.getMessage());
+                    setFallbackMaxAttributes();
+                }
+            } else {
+                setFallbackMaxAttributes();
+            }
+        } else {
+            maxHealth = Bukkit.spigot().getConfig().getDouble("settings.attribute.maxHealth.max");
+            maxDamage = Bukkit.spigot().getConfig().getDouble("settings.attribute.attackDamage.max");
+            maxSpeed = Bukkit.spigot().getConfig().getDouble("settings.attribute.movementSpeed.max");
+        }
+    }
+
+    private void setFallbackMaxAttributes() {
+        maxHealth = 1024.0;
+        maxDamage = 2048.0;
+        maxSpeed = 1024.0;
     }
 
     public void loadWorlds() {
@@ -289,6 +351,17 @@ public class AuraMobs extends JavaPlugin implements PolyglotProvider {
     // Message and config convenience methods
     public String getMsg(String key) {
         return polyglot.getMessageManager().get(language, MessageKey.of(key));
+    }
+
+    public String getMobName(EntityType type) {
+        String key = "mobs." + type.name().toLowerCase(Locale.ROOT);
+        String name = getMsg(key);
+        if (!name.equals(key)) {
+            // Name has a value
+            return name;
+        } else {
+            return TextUtil.capitalizeWord(type.name().toLowerCase(Locale.ROOT));
+        }
     }
 
     public Locale getLanguage() {

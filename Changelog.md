@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0
+
+### New Features
+
+- Add 26.4 support
+- Add Frostbite to messages
+
+### Changes
+
+- The plugin now requires a server with Java 25 or higher
+- The minimum supported Minecraft version is now 26.1
+
 ## 2.2.1
 
 ### Bug Fixes

@@ -48,4 +48,5 @@ mobs:
   creaking: Creaking
   parched: Parched
   phantom: Phantom
-file_version: 5
+  frostbite: Frostbite
+file_version: 6
